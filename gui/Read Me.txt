@@ -1,0 +1,36 @@
+BLU-RAY ARCHIVING: SharedVM -> discs
+=====================================
+
+Open "Blu-ray Archiver" (in this folder, or Spotlight: Blu-ray Archiver).
+One window, three steps, top to bottom:
+
+  1 Preview            How SharedVM splits into discs. Nothing moves. Click a disc to see its files.
+  2 Make Disc Folders  Moves each full disc's files into ~/Downloads/SharedVM-YYYY-MM-DD, -Part2 ...
+                       Tick "Also make the partial disc" to include a part-full last disc.
+  3 Burn               Insert a blank BD-R, click Burn... next to a folder, then "Burn at 4x".
+                       It writes, verifies and ejects in a Terminal window (about 45 minutes).
+                       A verified disc's folder moves to ~/Downloads/Burned. Label the disc with its name.
+
+By hand, in step 3:
+  - Drop videos or folders on a disc folder to add them (their .txt comes along).
+  - Drop them on the dashed box to start a new disc folder.
+  - "..." > Move Back to SharedVM undoes a disc folder.
+
+The rules
+  - Files go alphabetically by their path (ignoring upper/lower case).
+  - A video and its .txt (same name) always move together.
+  - Folders inside SharedVM go on the discs too, with every folder path kept. A folder too big for
+    one disc continues on the next disc, same path. Locked files stay locked.
+  - Pictures, Screenshots and the other top-level folders stay in SharedVM, even when emptied.
+  - A disc is filled until the next item won't fit, measured exactly as macOS burns it, for the
+    blank disc in the drive (a 25 GB BD-R if none is inserted).
+  - Files the VM is still downloading wait for a later disc.
+  - Nothing is ever deleted. Every move is logged in ~/code/bluray/logs.
+
+The first time, macOS asks to let Blu-ray Archiver use the Downloads folder: click Allow.
+
+Full guide (with pictures): ~/code/bluray/docs/Blu-ray Archiver Guide.md (also Help menu in the app).
+Command line, same rules: ~/code/bluray/bluray.py status | plan | stage | burn | unstage ... (-h for help)
+Rebuild the app after editing it: ~/code/bluray/app/build.sh
+
+The five older dialog-box apps are in "Old dialog-box apps". They still work, but you don't need them.

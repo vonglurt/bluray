@@ -1,0 +1,6 @@
+.DS_Store
+# run-time records written by bluray.py (file lists of every move and burn)
+logs/
+*.log
+__pycache__/
+*.pyc
