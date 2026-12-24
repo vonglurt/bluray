@@ -1241,7 +1241,11 @@ def cmd_burn(args):
                                  "-o", str(iso), str(folder)])
             if r:
                 sys.exit(f"Image build failed ({r}).")
-        rc = subprocess.call(awake + cmd)
+        rc, said = run_echoed(awake + cmd)
+        # drutil exits 0 even when it says "Burn failed" (seen 23 Dec 2026: a failed
+        # verify and a drive that stopped answering both came back 0), so its words count too.
+        if not rc and cmd[0] == "drutil" and ("burn failed" in said.lower() or "burn completed" not in said.lower()):
+            rc = 1
     finally:
         if iso and iso.exists() and not args.keep_iso:
             iso.unlink()
@@ -1254,6 +1258,17 @@ def cmd_burn(args):
         dst = unique(burned_dir / folder.name)
         MoveLog("burned").move(folder, dst)
         print(f"Moved the folder to {dst}")
+
+
+def run_echoed(cmd):
+    """Run cmd, passing its output through as it comes, and return (exit code, all it printed)."""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    said = bytearray()
+    while chunk := p.stdout.read1(4096):
+        said += chunk
+        sys.stdout.buffer.write(chunk)
+        sys.stdout.buffer.flush()
+    return p.wait(), said.decode("utf-8", "replace")
 
 
 def cmd_unstage(args):
