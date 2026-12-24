@@ -1144,6 +1144,47 @@ def cmd_folders(args):
               + ("" if s["fits"] else "  DOES NOT FIT"))
 
 
+FAILED_BURNS = LOG_DIR / "failed-burns.json"
+
+
+def failed_burns():
+    """Burns that failed, by folder name: kept until that folder burns and verifies."""
+    try:
+        return json.loads(FAILED_BURNS.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def note_burn(name, failure):
+    """Record a failed burn of folder `name`, or (failure None) forget it after a good one."""
+    fails = failed_burns()
+    if failure:
+        fails[name] = failure
+    elif fails.pop(name, None) is None:
+        return
+    LOG_DIR.mkdir(exist_ok=True)
+    FAILED_BURNS.write_text(json.dumps(fails, indent=1) + "\n")
+
+
+def image_room(folder, iso_blocks, iso_dir):
+    """What building the image first costs in disk space: (bytes needed, bytes free, enough?)."""
+    need = iso_blocks * BLOCK + (1 << 30)              # the image, and 1 GiB to spare
+    free = shutil.disk_usage(Path(iso_dir).expanduser()).free
+    return need, free, free >= need
+
+
+def retry_note(folder, iso_dir, used_iso):
+    """The next thing to try after a failed burn, with the space the image would take."""
+    if used_iso:
+        return ("Retry on a fresh blank at 2x, after the drive has rested; if it fails again, "
+                "try another brand of disc (Verbatim worked).")
+    blocks = image_blocks(folder, udf_only=True)
+    need, free, ok = image_room(folder, blocks, iso_dir)
+    return (f"Retry with the image built first (--iso; 'Build the image first' in the Archiver) at 2x, "
+            f"on a fresh blank: it needs {fmt(need)} in {iso_dir} (the image and 1 GiB to spare), "
+            + (f"and {fmt(free)} is free." if ok else f"but only {fmt(free)} is free: clear space or pass --iso-dir."))
+
+
 def launch_in_terminal(args, folder):
     """Write a one-off .command file that runs the burn, and open it in Terminal so progress is visible."""
     LOG_DIR.mkdir(exist_ok=True)
@@ -1154,7 +1195,7 @@ def launch_in_terminal(args, folder):
         cmd.append("--iso")
     name = folder.name.replace("\\", "\\\\").replace('"', '\\"')
     ok = f'display notification "{name} burned, verified and moved to Burned." with title "Blu-ray" sound name "Glass"'
-    bad = f'display notification "{name}: burn FAILED. See the Terminal window." with title "Blu-ray" sound name "Basso"'
+    bad = f'display notification "{name}: burn FAILED. See the Terminal window; the Archiver suggests a retry." with title "Blu-ray" sound name "Basso"'
     script.write_text(f"""#!/bin/zsh
 # One-off launcher written by bluray.py for the Burn Disc app. It deletes itself.
 rm -f -- "$0"
@@ -1169,6 +1210,14 @@ exit $rc
     script.chmod(0o755)
     subprocess.run(["open", "-a", "Terminal", str(script)], check=True)
     return script
+
+
+def image_facts(folder, iso, need, args):
+    """For the Archiver's switch: the image's size and whether there is room to build it."""
+    blocks = need if iso else image_blocks(folder, udf_only=True)
+    room, free, ok = image_room(folder, blocks, args.iso_dir)
+    return {"iso_blocks": blocks, "iso_dir": str(Path(args.iso_dir).expanduser()),
+            "iso_need_bytes": room, "iso_free_bytes": free, "iso_room": ok}
 
 
 def cmd_burn(args):
@@ -1221,7 +1270,9 @@ def cmd_burn(args):
         print(json.dumps({"folder": str(folder), "name": folder.name, "files": len(files), "bytes": total,
                           "need_blocks": need, "free_blocks": free, "media": drive.get("media"),
                           "speeds": drive.get("speeds"), "speed": str(args.speed), "already_burned": already,
-                          "burned_dir": str(burned_dir), "problems": problems, "text": text}, indent=1))
+                          "burned_dir": str(burned_dir), "problems": problems, "text": text,
+                          **image_facts(folder, iso, need, args), "last_failed": failed_burns().get(folder.name)},
+                         indent=1))
     else:
         print(text)
     if args.dry_run:
@@ -1251,8 +1302,16 @@ def cmd_burn(args):
             iso.unlink()
     if rc:
         print(f"BURN FAILED (exit {rc}); the folder is untouched. Burn it again to a new disc.")
+        said_fail = next((l.strip() for l in reversed(said.splitlines()) if "fail" in l.lower()), "")
+        note_burn(folder.name, {"when": dt.datetime.now().isoformat(timespec="minutes"), "speed": str(args.speed),
+                                "method": "image" if iso else "folder", "said": said_fail or f"exit {rc}"})
+        try:
+            print("Next: " + retry_note(folder, args.iso_dir, bool(iso)))
+        except SystemExit:
+            pass
         sys.exit(rc)
     print("Burn and verify finished OK.")
+    note_burn(folder.name, None)
     if not already and not args.no_move:
         burned_dir.mkdir(exist_ok=True)
         dst = unique(burned_dir / folder.name)

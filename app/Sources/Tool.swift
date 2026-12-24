@@ -265,6 +265,20 @@ struct BurnCheck: Decodable {
     var burned_dir: String
     var problems: [String]
     var text: String
+    // Building the image first (--iso): its size, and whether the Mac has room for it.
+    var iso_blocks: Int?
+    var iso_dir: String?
+    var iso_need_bytes: Int64?
+    var iso_free_bytes: Int64?
+    var iso_room: Bool?
+    var last_failed: FailedBurn?          // the last burn of this folder failed; gone once one verifies
+}
+
+struct FailedBurn: Decodable {
+    var when: String
+    var speed: String
+    var method: String                    // "folder" (drutil) or "image" (hdiutil)
+    var said: String
 }
 
 struct StageResult: Decodable {

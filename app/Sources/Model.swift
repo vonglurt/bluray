@@ -250,11 +250,11 @@ final class AppModel: ObservableObject {
         return .failure(NSError(domain: "bluray", code: Int(r.status), userInfo: [NSLocalizedDescriptionKey: r.message]))
     }
 
-    func startBurn(_ f: StagedFolder, speed: String) async -> String? {
-        let r = await ToolRun().run(["burn", f.folder, "--speed", speed, "--terminal"] + queueArgs)
+    func startBurn(_ f: StagedFolder, speed: String, image: Bool = false) async -> String? {
+        let r = await ToolRun().run(["burn", f.folder, "--speed", speed, "--terminal"] + (image ? ["--iso"] : []) + queueArgs)
         guard r.ok else { return r.message }
         notice = Notice(kind: .info,
-                        title: "Burning \(f.name) at \(speed)x in a Terminal window. Leave the disc in and the Mac on until the “burned, verified” notification.")
+                        title: "Burning \(f.name) at \(speed)x\(image ? ", image first," : "") in a Terminal window. Leave the disc in and the Mac on until the “burned, verified” notification.")
         for _ in 0..<6 {                       // the Terminal window takes a moment to start the burn
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             await refreshDrive()
