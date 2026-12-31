@@ -1193,6 +1193,8 @@ def launch_in_terminal(args, folder):
            "--queue", str(args.queue), "--dest", str(args.dest), "-y"]
     if args.iso:
         cmd.append("--iso")
+    if args.verbose:
+        cmd.append("--verbose")
     name = folder.name.replace("\\", "\\\\").replace('"', '\\"')
     ok = f'display notification "{name} burned, verified and moved to Burned." with title "Blu-ray" sound name "Glass"'
     bad = f'display notification "{name}: burn FAILED. See the Terminal window; the Archiver suggests a retry." with title "Blu-ray" sound name "Basso"'
@@ -1233,7 +1235,8 @@ def cmd_burn(args):
     need = image_blocks(folder, udf_only=args.iso)
     iso = Path(args.iso_dir).expanduser() / f"{folder.name}.iso" if args.iso else None
     if args.iso:
-        cmd = ["hdiutil", "burn", "-speed", str(args.speed), "-underrun", "-verifyburn", str(iso)]
+        cmd = ["hdiutil", "burn", *(["-verbose"] if args.verbose else []),
+               "-speed", str(args.speed), "-underrun", "-verifyburn", str(iso)]
     else:
         cmd = ["drutil", "burn", "-speed", str(args.speed), "-verify", "-eject", str(folder)]
     problems = []
@@ -1286,6 +1289,8 @@ def cmd_burn(args):
     if not args.yes and input(f"Burn {folder.name} at {args.speed}x? [y/N] ").strip().lower() not in ("y", "yes"):
         sys.exit("Cancelled.")
     awake = ["caffeinate", "-ims"] if shutil.which("caffeinate") else []    # no sleep mid-burn
+    watch, record = start_watch(folder.name) if args.verbose else (None, None)
+    said = ""
     try:
         if iso:
             r = subprocess.call(["hdiutil", "makehybrid", "-udf", "-udf-volume-name", folder.name,
@@ -1300,6 +1305,13 @@ def cmd_burn(args):
     finally:
         if iso and iso.exists() and not args.keep_iso:
             iso.unlink()
+        if watch:
+            time.sleep(2)                                  # let the last log lines arrive
+            watch.terminate()
+            watch.wait()
+            with open(record, "a") as f:
+                f.write(f"\n---- what {cmd[0]} printed\n{said}\n")
+            print(f"Watch record: {record}")
     if rc:
         print(f"BURN FAILED (exit {rc}); the folder is untouched. Burn it again to a new disc.")
         said_fail = next((l.strip() for l in reversed(said.splitlines()) if "fail" in l.lower()), "")
@@ -1317,6 +1329,20 @@ def cmd_burn(args):
         dst = unique(burned_dir / folder.name)
         MoveLog("burned").move(folder, dst)
         print(f"Moved the folder to {dst}")
+
+
+def start_watch(name):
+    """Start burnwatch.sh beside the burn (--verbose): it follows macOS's disc recording log, the
+    kernel's messages about the drive and whether the drive stays on the USB bus, and sends the
+    drive nothing. Returns (process, record file), or (None, None) if the script is missing."""
+    script = Path(__file__).resolve().parent / "burnwatch.sh"
+    if not script.exists():
+        print(f"(no {script.name} beside bluray.py: burning without the watcher)")
+        return None, None
+    LOG_DIR.mkdir(exist_ok=True)
+    record = LOG_DIR / f"watch-{dt.datetime.now():%Y-%m-%d_%H%M%S}-{name}.log"
+    print(f"Watching the burn: {record}")
+    return subprocess.Popen([str(script), "-q", "-o", str(record)], start_new_session=True), record
 
 
 def run_echoed(cmd):
@@ -1407,6 +1433,9 @@ def main():
     p.add_argument("--keep-iso", action="store_true", help="keep the image after burning")
     p.add_argument("--no-move", action="store_true", help="leave the folder in place after a good burn")
     p.add_argument("--terminal", action="store_true", help="run the burn in a new Terminal window")
+    p.add_argument("--verbose", action="store_true",
+                   help="record the burn: run burnwatch.sh beside it (disc recording log, kernel and USB "
+                        "messages, into logs/watch-*.log) and, with --iso, ask hdiutil for its verbose output")
     p.add_argument("--dry-run", action="store_true", help="run the checks and print the command only")
     p.add_argument("-y", "--yes", action="store_true", help="don't ask for confirmation")
     p = sub.add_parser("unstage", parents=[common], help="move a disc folder's files back to the queue")
