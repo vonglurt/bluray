@@ -107,7 +107,7 @@ macOS asks whether **Blu-ray Archiver** may use the Downloads folder. Click **Al
 | Top bar: **No disc in the drive** or **isn't blank** | Insert a blank BD-R. The bar updates within about 10 seconds. |
 | Burn sheet: red ✗ lines | Fix what they say, then click **Check Again**. |
 | A disc folder's bar is red: **Too big for the disc** | You added files by hand. Use **⋯ › Move Back** and make the folder again, or move a few files out in Finder. |
-| Notification: **burn FAILED** | The folder stays in step 3. Read the Terminal window, then follow the chart in [Burn Troubleshooting](Burn%20Troubleshooting.md): a burn that fails in its first minute has written nothing, so the same disc can be tried again another way. |
+| Notification: **burn FAILED** | The folder stays in step 3, and the app opens **What to try next**: a checklist for the next attempt, longer from the second failure in a row. Tick the steps, then click **Burn Again…**; the speed and method it suggests are already set. The chart behind it is in [Burn Troubleshooting](Burn%20Troubleshooting.md). |
 | A file you expected is listed as **still downloading** | Wait until the VM finishes it, then click **Check Again**. |
 | The preview seems out of date | Click **Check Again** (⌘R). |
 | The app says it can't read Downloads | System Settings › Privacy & Security › Files and Folders › Blu-ray Archiver › Downloads: on. |

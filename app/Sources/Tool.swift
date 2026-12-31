@@ -159,6 +159,7 @@ struct StagedFolder: Decodable, Identifiable, Equatable {
     var fill_pct: Double?
     var fits: Bool?
     var subfolders: [String]?
+    var failed: FailedBurn?               // its last burn failed; gone once one verifies
     var id: String { folder }
 }
 
@@ -274,11 +275,25 @@ struct BurnCheck: Decodable {
     var last_failed: FailedBurn?          // the last burn of this folder failed; gone once one verifies
 }
 
-struct FailedBurn: Decodable {
+struct FailedBurn: Decodable, Equatable {
     var when: String
     var speed: String
     var method: String                    // "folder" (drutil) or "image" (hdiutil)
     var said: String
+    var advice: BurnAdvice?               // the checklist for the next attempt (bluray.py burn_advice)
+}
+
+/// What to try after a failed burn: bluray.py works it out from the drive's error code, the method
+/// and how many times in a row the folder has failed (docs/Burn Troubleshooting.md has the chart).
+struct BurnAdvice: Decodable, Equatable {
+    var title: String
+    var what: String                      // the drive's own words, e.g. "3/73/03 Medium Error, …"
+    var steps: [String]
+    var speed: String                     // the speed and method the Burn sheet starts with
+    var image: Bool
+    var count: Int                        // failures in a row
+    var kind: String
+    var chart: String?                    // path of the troubleshooting document
 }
 
 struct StageResult: Decodable {

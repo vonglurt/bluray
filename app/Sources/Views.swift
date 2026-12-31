@@ -41,6 +41,9 @@ struct ContentView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .sheet(item: $detail) { DiscDetailView(ref: $0) }
         .sheet(item: $burnFolder) { BurnSheet(folder: $0) }
+        .sheet(item: $model.adviceFolder) {
+            AdviceSheet(folder: $0, burnFolder: $burnFolder, canBurn: model.burning.isEmpty && !model.busy)
+        }
         .confirmationDialog(makeTitle, isPresented: $confirmMake, titleVisibility: .visible) {
             Button(makeButton) { Task { await model.makeDiscFolders(includePartial: model.includePartial) } }
             Button("Cancel", role: .cancel) {}
@@ -603,6 +606,14 @@ struct StagedRow: View {
                     BurnProgressLine(run: run, blocks: folder.blocks)
                 } else {
                     Text(details).font(.caption).foregroundStyle(folder.fits == false ? .red : .secondary).lineLimit(1)
+                    if let n = folder.failed?.advice?.count {
+                        Button { model.adviceFolder = folder } label: {
+                            Label(n >= 2 ? "Failed \(n == 2 ? "twice" : "\(n) times"): what to try next" : "The last burn failed: what to try next",
+                                  systemImage: n >= 2 ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                        }
+                        .buttonStyle(.link).font(.caption)
+                        .foregroundStyle(n >= 2 ? .red : .orange)
+                    }
                 }
             }
             if run == nil {

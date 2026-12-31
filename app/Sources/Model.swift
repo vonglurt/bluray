@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
     @Published var actionProgress = ""
     @Published var actionStarted: Date?
     @Published var notice: Notice?
+    @Published var adviceFolder: StagedFolder?    // a burn of this folder just failed: show what to try next
     @Published var includePartial = false
     @Published var queueOverride: String?
     @Published var sources: SourcesReport?        // what SharedVM and Pictures hold, for the suggestions
@@ -100,7 +101,14 @@ final class AppModel: ObservableObject {
             drive = d
             pollDate = Date()
             // A burn just ended: its folder moved to Burned (or stayed, if it failed). Show that.
-            if !wasBurning.isSubset(of: Set(d.burning.map(\.folder))) { await refreshFolders() }
+            let ended = wasBurning.subtracting(d.burning.map(\.folder))
+            if !ended.isEmpty {
+                await refreshFolders()
+                // Still waiting, with a failure on record: the burn failed. Open the checklist.
+                if let f = folders?.folders.first(where: { ended.contains($0.folder) && $0.failed?.advice != nil }) {
+                    adviceFolder = f
+                }
+            }
         }
     }
 

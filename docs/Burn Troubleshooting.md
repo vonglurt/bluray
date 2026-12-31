@@ -28,7 +28,7 @@ flowchart TD
     F1 --> G{"Burned?"}
     F2 --> G
     G -- Yes --> V
-    G -- "No, same code" --> H["Try a different blank,<br/>then let the drive run 20 minutes,<br/>then a lens cleaning disc"]
+    G -- "No, same code" --> H["Try a different blank,<br/>then let the drive run 20 minutes,<br/>then a lens cleaning disc<br/>(a gentle tap on the lens is the last resort)"]
     H --> H1{"Burned?"}
     H1 -- Yes --> V
     H1 -- No --> X(["Suspect the drive:<br/>test with a DVD-R,<br/>then replace the drive"])
@@ -45,6 +45,23 @@ flowchart TD
 ```
 
 Before any of this, the question "does it fit?" is answered by the burn's own check. `./bluray.py burn FOLDER --dry-run` prints a `Needs` line with the blocks the folder takes and a `Disc` line with the blocks free, and the burn refuses to start if the folder is larger.
+
+## The checklist in the Archiver
+
+When a burn fails, the Archiver opens a box by itself, **What to try next**, with the drive's own words and a checklist for the next attempt. Each step has a box to tick as it is done. The same box is at the top of the Burn sheet, where the speed and the method it suggests are already set, and a line under the disc folder in step 3 opens it again.
+
+![The checklist after two failures](images/burn/advice-twice.png)
+
+| Failures in a row | What the box holds |
+| --- | --- |
+| One | The steps for that kind of failure: for a calibration error, keep the same disc, switch method, burn at 1x |
+| Two | The same, in red, and the hardware checks: the 5V cable in a wall charger, the data cable's USB-C end straight into the Mac, a different blank |
+| Three or more | Also: let the drive run 20 minutes, then a lens cleaning disc |
+| Five or more | Also: test with a DVD-R |
+
+`bluray.py` works the checklist out (`burn_advice`) from three things: the drive's error code, read from the end of macOS's disc recording log; the method that failed; and how many times in a row the folder has failed, kept in `logs/failed-burns.json` until the folder burns and verifies. The Terminal window prints the same checklist under **WHAT TO TRY NEXT**.
+
+![The Burn sheet after a failure](images/burn/burn-sheet-after-failure.png)
 
 ## Reading the error
 
@@ -80,7 +97,7 @@ Two things about these messages are misleading:
 ./bluray.py burn ~/Downloads/SharedVM-2026-12-30-Part5 --speed 1 --verbose --iso    # an image built first
 ```
 
-The switch is on the command line only; the Archiver window does not have it yet.
+The `--verbose` switch is on the command line only; the Archiver window does not have it yet.
 
 ## USB power: what can and cannot be seen
 
@@ -125,12 +142,21 @@ Between attempt 5 and attempt 6, three minutes apart, the port, the power, the b
 | What is written | A UDF-only image, 12,193,516 blocks | HFS+, ISO 9660, Joliet and UDF together, as Finder writes: 12,196,844 blocks |
 | Speed asked | 2 (macOS burned at 1x) | 1 (burned at 1x) |
 | Time since the drive was plugged in | 1 to 23 minutes | 27 minutes |
+| The lens | Untouched, as far as is recorded | Tapped by hand at some point that morning (see below) |
+
+### The lens was tapped
+
+Paul, 31 December, after the disc had verified: "Also, I did physically tap the lenses of the optical drive. I performed percussive maintenance, very gently. I watched the lenses bounce around after pushing at them with a tool."
+
+The lens of an optical drive hangs on fine springs so that the drive can focus it, which is why it bounces. A lens that is stuck, or that carries a speck of dust, cannot focus the laser on the disc's test ring, and that is one way to get a power calibration error. A tap can free it or shake the dust off.
+
+When the tap happened is not recorded. If it came between attempts 5 and 6, then two things changed before the burn that worked, the method and the lens, and the record cannot say which one mattered.
 
 ### What this does and does not show
 
 - **Attempt 6 burned and verified:** 93 minutes of writing and 70 of verifying, both at 1x, after which the folder moved to `~/Downloads/Burned` and its entry in `logs/failed-burns.json` was cleared.
 - **It shows the drive, the discs and the folder were sound,** and that a calibration failure leaves the disc usable.
-- **It does not prove the image method is at fault.** The same method burned Parts 1, 3 and 4 the day before, and on 24 December an image burn succeeded after the direct method had failed twice in a row.
+- **It does not prove the image method is at fault.** The lens was also tapped that morning. The same method burned Parts 1, 3 and 4 the day before, and on 24 December an image burn succeeded after the direct method had failed twice in a row.
 - **The same code has cleared by itself before.** On 23 December a direct folder burn at 2x failed with `3/73/03` at block 512 at 20:15, and the identical burn started at 20:17 succeeded.
 - **The drive is marginal at writing.** On 23 and 24 December, on one cable, it also stopped part way through three burns with `No write current` and `Hardware Error`. Whether the wall charger cures that needs more burns to tell; attempt 6 is the first full burn on dual power.
 
@@ -139,8 +165,8 @@ So the rule the chart follows is the one the evidence supports: when calibration
 ### Still open
 
 - **`hdiutil` burns at 1x when asked for 2x.** Every image burn has taken about 93 minutes to write, against about 40 for a direct burn at 4x.
-- **The Archiver's advice after a failed burn predates this page.** After a failed image burn it suggests a fresh blank at 2x; follow the chart instead.
 - **Why the image route failed five times on this morning and not the day before** is not known.
+- **When the lens was tapped,** relative to the six attempts, is not recorded. The next image burn that succeeds or fails will help separate the lens from the method.
 
 ## Where the records are
 

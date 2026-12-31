@@ -576,7 +576,7 @@ def folder_names(dest, prefix, date):
 
 def staged_folders(dest, prefix, cap=None):
     pat = re.compile(rf"^{re.escape(prefix)}-\d{{4}}-\d{{2}}-\d{{2}}(-Part\d+)?$")
-    out = []
+    out, fails = [], failed_burns()
     for p in sorted(dest.iterdir()) if dest.is_dir() else []:
         if p.is_dir() and pat.match(p.name):
             progress(f"Measuring {p.name}…")
@@ -588,6 +588,8 @@ def staged_folders(dest, prefix, cap=None):
             if cap:
                 s["fill_pct"] = round(100 * s["blocks"] / cap, 1)
                 s["fits"] = s["blocks"] <= cap
+            if p.name in fails:
+                s["failed"] = with_advice(fails[p.name])
             out.append(s)
     return out
 
@@ -1155,10 +1157,144 @@ def failed_burns():
         return {}
 
 
+RECORDING_LOG = Path(os.environ.get("BLURAY_RECORDING_LOG") or Path.home() / "Library/Logs/DiscRecording.log")
+
+
+def drive_said():
+    """What the drive itself reported for the burn that just ended, from the end of macOS's disc
+    recording log: {"phase": "burn" or "verify", "code": "3/73/03", "words": ...}, or {} if the
+    log has no error after its last "Burn started". Tests with a fake drive don't read the real log."""
+    if os.environ.get("BLURAY_FAKE_DRIVE") and not os.environ.get("BLURAY_RECORDING_LOG"):
+        return {}
+    try:
+        with open(RECORDING_LOG, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 8000))
+            tail = f.read().decode("utf-8", "replace")
+    except OSError:
+        return {}
+    tail = tail[max(0, tail.rfind(": Burn started,")):]
+    m = re.findall(r": (Burn|Verify) sense: (\d+/[0-9A-Fa-f]+/[0-9A-Fa-f]+)[ \t]*([^\n]*)", tail)
+    if m:
+        phase, code, words = m[-1]
+        return {"phase": phase.lower(), "code": code.upper(), "words": words.strip(" ,")}
+    if ": Verify failed" in tail:
+        return {"phase": "verify", "code": "", "words": "Verify failed"}
+    if "0x80020022" in tail:
+        return {"phase": "burn", "code": "", "words": "the drive stopped answering"}
+    return {}
+
+
+def failure_kind(f):
+    """Which of the four ways a burn fails (docs/Burn Troubleshooting.md): calibration (nothing
+    written), midburn (disc spoiled), verify (written, unreadable), gone (drive left the bus)."""
+    code, said = f.get("code") or "", (f.get("said") or "").lower()
+    if f.get("phase") == "verify" or "verify" in said or "verifying" in said:
+        return "verify"
+    if code.startswith("3/73") or "power calibration" in said:
+        return "calibration"
+    if code:
+        return "midburn"
+    if "stopped answering" in said or "communication" in said or "respond" in said:
+        return "gone"
+    return "unknown"
+
+
+CHARGER = "5V cable: in a wall charger, not in a port on the Mac."
+DATA_CABLE = "Data cable: the USB-C end straight into the Mac, the Type-A end left unplugged."
+CHART = Path(__file__).resolve().parent / "docs" / "Burn Troubleshooting.md"
+
+
+def burn_advice(f, speeds=None):
+    """The checklist for the next attempt after failed burn `f` (an entry of failed-burns.json):
+    {"title", "steps", "speed", "image", "count", "kind", "chart"}. It follows the decision chart in
+    docs/Burn Troubleshooting.md, and from the second failure in a row adds the hardware checks."""
+    hist = f.get("history") or [f]
+    n, kind, method = len(hist), failure_kind(f), f.get("method", "folder")
+    have = [x.strip().rstrip("x") for x in (speeds or "1x, 2x, 4x").split(",") if x.strip()]
+    def pick(*want):                                   # the first of these speeds the disc offers
+        return next((w for w in want if w in have), have[0] if have else "4")
+    slower = {"6": "4", "max": "4", "4": "2", "2": "1", "1": "1"}.get(str(f.get("speed")), "2")
+    what = " ".join(x for x in (f.get("code"), f.get("words")) if x) or f.get("said") or "no reason given"
+    same_kind = sum(1 for h in reversed(hist) if failure_kind(h) == kind)
+    image, speed, steps = method == "image", pick(slower, "2", "1"), []
+    if kind == "calibration":
+        title = "The drive could not set its laser power on the disc. Nothing was written."
+        steps.append("Leave the same disc in: it is still blank.")
+        folder_twice = n >= 2 and all(h.get("method") == "folder" for h in hist[-2:])
+        if method == "image":
+            image = False
+            steps.append("Burn straight from the folder this time: “Build the image first” is off.")
+        elif folder_twice:
+            image = True
+            steps.append("Build the image first this time: the folder has failed twice in a row.")
+        else:
+            steps.append("Burn the folder again once: this error has cleared by itself before.")
+        speed = pick("1", "2")
+        steps.append(f"Burn at {speed}x.")
+        if n >= 2:
+            steps += [CHARGER, DATA_CABLE, "If it fails again, try a different blank disc."]
+        if n >= 3:
+            steps += ["Let the drive run for 20 minutes with a disc in, then try again.", "Run a lens cleaning disc."]
+        if n >= 5:
+            steps.append("Test with a DVD-R: if that burns, only the Blu-ray laser is at fault.")
+    elif kind == "midburn":
+        title = "The drive stopped part way through. This disc is spoiled."
+        steps += ["Put in a new blank disc.", CHARGER, "Let the drive rest for 15 minutes.",
+                  f"Burn one speed slower: {speed}x."]
+        if n >= 2:
+            image = method != "image"
+            steps += [("Build the image first this time." if image else "Burn straight from the folder this time."),
+                      DATA_CABLE]
+        if n >= 3:
+            steps.append("Run a lens cleaning disc.")
+    elif kind == "verify":
+        title = "The disc was written but could not be read back. Don’t keep this disc."
+        steps += ["Put in a new blank disc.", f"Burn one speed slower: {speed}x."]
+        if n >= 2:
+            steps += [CHARGER, "Run a lens cleaning disc.", "Try a blank from a different pack."]
+    elif kind == "gone":
+        title = "The drive stopped answering the Mac."
+        speed = pick("4", "2", "1") if str(f.get("speed")) in ("6", "max") else pick(str(f.get("speed")), "4")
+        steps += [DATA_CABLE, CHARGER, "Wait until the top bar shows the drive and a blank disc, then Check Again.",
+                  f"Burn at {speed}x, never 6x."]
+        if n >= 2:
+            steps.append("Try the Mac’s other USB-C port.")
+    else:
+        title = "The burn failed, and the drive gave no error code."
+        image = method != "image"
+        steps += ["Read the last lines of the Terminal window.", "If anything was written, put in a new blank disc.",
+                  ("Build the image first this time." if image else "Burn straight from the folder this time."),
+                  f"Burn at {speed}x."]
+        if n >= 2:
+            steps += [CHARGER, DATA_CABLE]
+    if n >= 2 and same_kind < n:
+        steps.append("The failures were of different kinds: suspect power first, then the drive.")
+    return {"title": title, "what": what, "steps": steps, "speed": speed, "image": image, "count": n,
+            "kind": kind, "chart": str(CHART) if CHART.exists() else None}
+
+
+def advice_text(a):
+    """The checklist as plain text, for the Terminal window."""
+    times = {1: "once", 2: "twice"}.get(a["count"], f"{a['count']} times in a row")
+    return "\n".join([f"WHAT TO TRY NEXT (this folder has failed {times}): {a['title']}",
+                      *[f"  [ ] {s}" for s in a["steps"]],
+                      *([f"  The full chart: {a['chart']}"] if a.get("chart") else [])])
+
+
+def with_advice(entry, speeds=None):
+    """A failed-burns entry with its checklist attached, for the app; None stays None."""
+    return {**entry, "kind": failure_kind(entry), "advice": burn_advice(entry, speeds)} if entry else None
+
+
 def note_burn(name, failure):
-    """Record a failed burn of folder `name`, or (failure None) forget it after a good one."""
+    """Record a failed burn of folder `name`, or (failure None) forget it after a good one. Failures
+    in a row are kept (the last 8) under "history", so the advice can tell the second from the first."""
     fails = failed_burns()
     if failure:
+        old = fails.get(name) or {}
+        past = old.get("history") or ([{k: v for k, v in old.items() if k != "history"}] if old else [])
+        failure["history"] = (past + [dict(failure)])[-8:]
         fails[name] = failure
     elif fails.pop(name, None) is None:
         return
@@ -1173,15 +1309,11 @@ def image_room(folder, iso_blocks, iso_dir):
     return need, free, free >= need
 
 
-def retry_note(folder, iso_dir, used_iso):
-    """The next thing to try after a failed burn, with the space the image would take."""
-    if used_iso:
-        return ("Retry on a fresh blank at 2x, after the drive has rested; if it fails again, "
-                "try another brand of disc (Verbatim worked).")
+def retry_note(folder, iso_dir, used_iso=False):
+    """The disk space that building the image first would take, for the advice after a failed burn."""
     blocks = image_blocks(folder, udf_only=True)
     need, free, ok = image_room(folder, blocks, iso_dir)
-    return (f"Retry with the image built first (--iso; 'Build the image first' in the Archiver) at 2x, "
-            f"on a fresh blank: it needs {fmt(need)} in {iso_dir} (the image and 1 GiB to spare), "
+    return (f"The image (--iso; 'Build the image first' in the Archiver) needs {fmt(need)} in {iso_dir} (the image and 1 GiB to spare), "
             + (f"and {fmt(free)} is free." if ok else f"but only {fmt(free)} is free: clear space or pass --iso-dir."))
 
 
@@ -1274,7 +1406,8 @@ def cmd_burn(args):
                           "need_blocks": need, "free_blocks": free, "media": drive.get("media"),
                           "speeds": drive.get("speeds"), "speed": str(args.speed), "already_burned": already,
                           "burned_dir": str(burned_dir), "problems": problems, "text": text,
-                          **image_facts(folder, iso, need, args), "last_failed": failed_burns().get(folder.name)},
+                          **image_facts(folder, iso, need, args),
+                          "last_failed": with_advice(failed_burns().get(folder.name), drive.get("speeds"))},
                          indent=1))
     else:
         print(text)
@@ -1315,12 +1448,19 @@ def cmd_burn(args):
     if rc:
         print(f"BURN FAILED (exit {rc}); the folder is untouched. Burn it again to a new disc.")
         said_fail = next((l.strip() for l in reversed(said.splitlines()) if "fail" in l.lower()), "")
-        note_burn(folder.name, {"when": dt.datetime.now().isoformat(timespec="minutes"), "speed": str(args.speed),
-                                "method": "image" if iso else "folder", "said": said_fail or f"exit {rc}"})
-        try:
-            print("Next: " + retry_note(folder, args.iso_dir, bool(iso)))
-        except SystemExit:
-            pass
+        drive_words = drive_said()                     # the drive's own code beats the tool's last line
+        entry = {"when": dt.datetime.now().isoformat(timespec="minutes"), "speed": str(args.speed),
+                 "method": "image" if iso else "folder", **drive_words,
+                 "said": " ".join(x for x in (drive_words.get("code"), drive_words.get("words")) if x)
+                         or said_fail or f"exit {rc}"}
+        note_burn(folder.name, entry)
+        advice = burn_advice(failed_burns()[folder.name], drive.get("speeds"))
+        print("\n" + advice_text(advice))
+        if advice["image"] and not iso:
+            try:
+                print("  " + retry_note(folder, args.iso_dir, False))
+            except SystemExit:
+                pass
         sys.exit(rc)
     print("Burn and verify finished OK.")
     note_burn(folder.name, None)

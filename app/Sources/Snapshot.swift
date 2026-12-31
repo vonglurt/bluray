@@ -4,7 +4,7 @@
 //   BLURAY_SNAPSHOT=<dir> BLURAY_SNAPSHOT_STEPS="load,shot:main,make,shot:made" "Blu-ray Archiver"
 //
 // Steps: load | split:sharedvm|pictures|PATH (then load) | shot:NAME[:WxH] | detail:I:NAME |
-//        burnsheet:I:NAME | make | make-partial | add:I|new:PATH | moveback:I |
+//        burnsheet:I:NAME | advice:I:NAME (the checklist after a failed burn) | make | make-partial | add:I|new:PATH | moveback:I |
 //        burnstart:I (only with a mock BLURAY_TOOL) | fakeburn:I:SECONDS | dump
 import AppKit
 import SwiftUI
@@ -53,6 +53,10 @@ enum Snapshot {
             guard case .success(let c) = r else { print("burn check failed:", r); return }
             print("burn check problems:", c.problems)
             await render(BurnSheet(folder: f, check: c).environmentObject(model),
+                         size: CGSize(width: 540, height: 400), name: a[2], out: out, fit: true)
+        case "advice":
+            guard let f = folder(a[1]), f.failed != nil else { return fail(step) }
+            await render(AdviceSheet(folder: f, burnFolder: .constant(nil)).environmentObject(model),
                          size: CGSize(width: 540, height: 400), name: a[2], out: out, fit: true)
         case "make", "make-partial":
             await model.makeDiscFolders(includePartial: a[0] == "make-partial")

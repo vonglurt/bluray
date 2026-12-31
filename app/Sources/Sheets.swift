@@ -20,6 +20,93 @@ struct CheckRow: View {
     }
 }
 
+/// The checklist after a failed burn: what the drive said, then what to try, one box per step.
+/// From the second failure in a row it turns red and carries the hardware checks as well.
+struct AdviceBox: View {
+    var failed: FailedBurn
+    var presetNote = false                // in the Burn sheet: say that speed and method are already set
+    @State private var done: Set<Int> = []
+
+    var body: some View {
+        let a = failed.advice
+        let count = a?.count ?? 1
+        let tint: Color = count >= 2 ? .red : .orange
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text(count >= 2 ? "This folder has failed \(times(count)). What to try next" : "The last burn failed. What to try next")
+                    .font(.headline)
+            } icon: { Image(systemName: count >= 2 ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill").foregroundStyle(tint) }
+            Text(a?.title ?? "Burn the folder again to a new blank disc.")
+                .fixedSize(horizontal: false, vertical: true)
+            Text("\(failed.when.replacingOccurrences(of: "T", with: " ")), \(failed.speed)x, \(failed.method == "image" ? "image first" : "from the folder"). The drive said: \(a?.what ?? failed.said)")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            ForEach(Array((a?.steps ?? []).enumerated()), id: \.offset) { i, step in
+                Toggle(isOn: Binding(get: { done.contains(i) },
+                                     set: { if $0 { done.insert(i) } else { done.remove(i) } })) {
+                    Text(step).fixedSize(horizontal: false, vertical: true)
+                        .strikethrough(done.contains(i), color: .secondary)
+                        .foregroundStyle(done.contains(i) ? .secondary : .primary)
+                }
+                .toggleStyle(.checkbox)
+            }
+            if presetNote, let a {
+                Text("The speed (\(a.speed)x) and the method (\(a.image ? "image first" : "from the folder")) are already set below.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9).fill(tint.opacity(0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(tint.opacity(0.45)))
+    }
+
+    private func times(_ n: Int) -> String { n == 2 ? "twice" : "\(n) times in a row" }
+}
+
+/// Opens by itself when a burn fails, and from “What to try” on a disc folder's row.
+struct AdviceSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let folder: StagedFolder
+    @Binding var burnFolder: StagedFolder?
+    var canBurn = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                Image(systemName: "opticaldisc")
+                    .font(.system(size: 40))
+                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(folder.name) did not burn").font(.title2.weight(.semibold))
+                    Text("The folder is untouched and still waiting in step 3.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let f = folder.failed { AdviceBox(failed: f).font(.callout) }
+            HStack {
+                if let chart = folder.failed?.advice?.chart {
+                    Button("Open the Chart") { NSWorkspace.shared.open(URL(fileURLWithPath: chart)) }
+                        .help("The decision chart and the drive's error codes: docs/Burn Troubleshooting.md")
+                }
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button {
+                    dismiss()
+                    let f = folder
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { burnFolder = f }   // after this sheet has closed
+                } label: { Text("Burn Again…").padding(.horizontal, 6) }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+                .disabled(!canBurn)
+            }
+        }
+        .padding(24)
+        .frame(width: 540)
+    }
+}
+
 struct BurnSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -51,15 +138,7 @@ struct BurnSheet: View {
                         Text(status.isEmpty ? "Checking the drive and measuring the folder…" : status)
                     }
                 } else if let c = check {
-                    if let f = c.last_failed {
-                        Label {
-                            Text("The last burn of this folder failed (\(f.when.replacingOccurrences(of: "T", with: " ")), \(f.speed)x, \(f.method == "image" ? "image first" : "from the folder")): \(f.said) "
-                                 + (f.method == "image"
-                                    ? "Retry on a fresh blank at 2x after the drive has rested, or try another brand of disc."
-                                    : "Retry with the image built first, at 2x, on a fresh blank: both are set below."))
-                                .fixedSize(horizontal: false, vertical: true)
-                        } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
-                    }
+                    if let f = c.last_failed { AdviceBox(failed: f, presetNote: true) }
                     ForEach(c.problems, id: \.self) { CheckRow(state: .bad, text: capitalized($0)) }
                     if c.problems.isEmpty {
                         CheckRow(state: .ok, text: "Blank \(c.media ?? "disc") in the drive, \(fmtBytes(Int64(c.free_blocks) * 2048)) free.")
@@ -125,13 +204,13 @@ struct BurnSheet: View {
         return s.isEmpty ? ["4"] : s
     }
 
-    /// The usual 4x from the folder, or after a failed burn the retry it suggests: 2x, and the image first.
+    /// The usual 4x from the folder, or after a failed burn what its checklist suggests.
     private func preset(_ c: BurnCheck) {
         let s = speeds(c)
         speed = s.contains("4") ? "4" : (s.first ?? "4")
-        if let f = c.last_failed {
-            if s.contains("2") { speed = "2" }
-            image = f.method == "image" || c.iso_room != false
+        if let a = c.last_failed?.advice {
+            if s.contains(a.speed) { speed = a.speed }
+            image = a.image && c.iso_room != false
         }
     }
 
