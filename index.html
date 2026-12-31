@@ -1,0 +1,298 @@
+<!doctype html>
+<!-- Blu-ray Archiver · SPDX-License-Identifier: MIT · Copyright (c) 2026 Paul Richeson -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- One file and four pictures: no scripts, no outside fonts, no trackers. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Blu-ray Archiver: split a folder into discs, burn, verify, file</title>
+<link rel="icon" href="site/icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://vonglurt.github.io/bluray/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Blu-ray Archiver">
+<meta property="og:description" content="A Mac app that splits a folder into disc-sized folders, burns each one at 4x, verifies it, and files it. Nothing is ever deleted.">
+<meta property="og:url" content="https://vonglurt.github.io/bluray/">
+<meta property="og:image" content="https://vonglurt.github.io/bluray/site/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Blu-ray Archiver: three discs, two written to the edge and one only near the hub.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="description" content="A Mac app that splits a folder into Blu-ray-sized folders, burns each one at 4x, verifies it, and files it. Nothing is ever deleted.">
+<style>
+  /* Colors come from the app and the disc: the slate of its buttons, the orange of a part-full disc,
+     the green of a verified one, and the violet of the 405 nm laser that writes it. */
+  :root {
+    --bg: #edf0f4; --surface: #ffffff; --ink: #16202e; --muted: #56627a; --line: #d3d9e2;
+    --slate: #3f5876; --dye: #c96a16; --dye-fill: #f0923c; --ok: #1f8a4c; --laser: #4f3bd0;
+    --disc: #dfe4ec; --disc-edge: #b9c2cf;
+    --display: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --text: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10151d; --surface: #19212c; --ink: #e9edf3; --muted: #9aa6ba; --line: #2c3746;
+      --slate: #8fb0d6; --dye: #f0a060; --dye-fill: #f0923c; --ok: #5fcf8a; --laser: #a99bff;
+      --disc: #232d3a; --disc-edge: #3a4657; color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 var(--text); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right)); }
+  a { color: var(--laser); text-underline-offset: 3px; }
+  a:focus-visible, .btn:focus-visible { outline: 3px solid var(--laser); outline-offset: 3px; border-radius: 4px; }
+  h1, h2, h3 { font-family: var(--display); line-height: 1.1; margin: 0; text-wrap: balance; }
+  h1 { font-size: clamp(42px, 6.4vw, 68px); font-weight: 800; letter-spacing: -.025em; }
+  h2 { font-size: clamp(27px, 4vw, 38px); font-weight: 750; letter-spacing: -.015em; }
+  h3 { font-size: 20px; font-weight: 700; }
+  p { margin: 0; max-width: 62ch; }
+  code, .name { font-family: var(--mono); font-size: .88em; }
+  img { max-width: 100%; height: auto; display: block; }
+
+  /* Hero: the title, and three discs written from the hub outward, as a burned disc looks. */
+  .top { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; padding-block: 18px 0; font-size: 15px; }
+  .top .brand { display: flex; align-items: center; gap: 9px; margin-right: auto; font: 700 16px var(--display); color: var(--ink); text-decoration: none; }
+  .top a:not(.brand) { color: var(--muted); text-decoration: none; padding-block: 6px; }
+  .top a:not(.brand):hover { color: var(--laser); text-decoration: underline; }
+  .hero { padding-block: clamp(28px, 5vw, 56px) clamp(28px, 5vw, 52px); }
+  .hero-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(24px, 4vw, 52px); align-items: center; }
+  @media (max-width: 860px) { .hero-grid { grid-template-columns: 1fr; } }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 26px 0 0; padding: 0; list-style: none; font-size: 15px; color: var(--muted); }
+  .facts b { color: var(--ink); font-weight: 650; }
+  .hero .lede { margin-top: 18px; font-size: clamp(18px, 2.2vw, 22px); color: var(--muted); max-width: 46ch; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-top: 26px; }
+  .btn { display: inline-block; background: var(--slate); color: var(--surface); font-weight: 650; text-decoration: none;
+    padding: 12px 22px; border-radius: 999px; }
+  .btn:hover { filter: brightness(1.12); }
+
+  .spindle { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(12px, 3vw, 36px);
+    margin: 0; padding: 0; list-style: none; }
+  .spindle svg { width: 100%; height: auto; display: block; }
+  .blank { fill: var(--disc); stroke: var(--disc-edge); stroke-width: .5; }
+  .hub { fill: var(--bg); stroke: var(--disc-edge); stroke-width: .5; }
+  .written { transform-box: fill-box; transform-origin: center; animation: write 1.5s cubic-bezier(.3, .6, .2, 1) both; }
+  .spindle li:nth-child(2) .written { animation-delay: .35s; }
+  .spindle li:nth-child(3) .written { animation-delay: .7s; }
+  .full .written { fill: var(--slate); }
+  .part .written { fill: var(--dye-fill); }
+  @keyframes write { from { transform: scale(.42); opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { .written { animation: none; } }
+  .spindle .name { display: block; margin-top: 12px; font-size: clamp(8.5px, 2.3vw, 12px); line-height: 1.45; }
+  .nb { white-space: nowrap; }
+  .spindle .fill { display: block; font: 750 clamp(20px, 3vw, 30px)/1.2 var(--display); font-variant-numeric: tabular-nums; }
+  .part .fill, .part .note { color: var(--dye); }
+  .spindle .note { display: block; font-size: 14px; color: var(--muted); }
+  .caption { margin-top: 14px; font-size: 14px; color: var(--muted); }
+
+  section { padding-block: clamp(36px, 6vw, 68px); border-top: 1px solid var(--line); }
+  .two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(24px, 5vw, 56px); align-items: start; }
+  .two.flip { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
+  @media (max-width: 760px) { .two, .two.flip { grid-template-columns: 1fr; } }
+  .shot { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  figure { margin: 0; }
+  figcaption { margin-top: 10px; font-size: 14px; color: var(--muted); }
+  .intro { margin-top: 12px; color: var(--muted); }
+
+  /* The numbers are the app's own: its window is three numbered steps, top to bottom. */
+  .steps { list-style: none; margin: 26px 0 0; padding: 0; counter-reset: step; display: grid; gap: 22px; }
+  .steps li { counter-increment: step; display: grid; grid-template-columns: 34px 1fr; gap: 14px; }
+  .steps li::before { content: counter(step); width: 34px; height: 34px; border-radius: 50%; background: var(--slate); color: var(--surface);
+    font: 750 17px/34px var(--display); text-align: center; }
+  .steps p { margin-top: 4px; color: var(--muted); }
+
+  .plain { margin: 22px 0 0; padding: 0; list-style: none; display: grid; gap: 14px; max-width: 62ch; }
+  .plain li { padding-left: 20px; position: relative; }
+  .plain li::before { content: ""; position: absolute; left: 0; top: .62em; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--slate); }
+  .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 26px 40px; max-width: 860px; margin-top: 28px; }
+  .rules p { margin-top: 6px; color: var(--muted); font-size: 16px; }
+  .more { margin-top: 22px; }
+  /* How the parts fit: who asks whom. */
+  .parts { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 10px; align-items: stretch; margin: 26px 0 0; max-width: 62ch; }
+  .parts div { border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 14px; color: var(--muted); background: var(--surface); }
+  .parts div b { display: block; color: var(--ink); font: 700 15px var(--display); }
+  .parts .core { border-color: var(--slate); }
+  .parts span { align-self: center; color: var(--muted); font-size: 13px; text-align: center; }
+  @media (max-width: 520px) { .parts { grid-template-columns: 1fr; } }
+
+  pre { margin: 22px 0 0; padding: 18px 20px; background: #16202e; color: #e9edf3; border-radius: 10px; overflow-x: auto;
+    font: 15px/1.6 var(--mono); max-width: 62ch; }
+  pre span { color: #9aa6ba; }
+  footer { border-top: 1px solid var(--line); padding-block: 28px 44px; font-size: 15px; color: var(--muted); }
+  footer p + p { margin-top: 6px; }
+</style>
+</head>
+<body>
+
+<nav class="top wrap" aria-label="Pages">
+  <a class="brand" href="#top"><img src="site/icon.svg" width="22" height="22" alt="">Blu-ray Archiver</a>
+  <a href="#steps">The three steps</a>
+  <a href="#fails">When a burn fails</a>
+  <a href="#design">Design</a>
+  <a href="#install">Install</a>
+  <a href="https://github.com/vonglurt/bluray">GitHub</a>
+</nav>
+
+<header class="hero wrap" id="top">
+ <div class="hero-grid">
+  <div>
+  <h1>Blu-ray Archiver</h1>
+  <p class="lede">A Mac app that splits a folder into disc-sized folders, burns each one at 4x, verifies it, and files it. Nothing is ever deleted.</p>
+  <div class="actions">
+    <a class="btn" href="https://github.com/vonglurt/bluray">Get it on GitHub</a>
+    <a href="https://github.com/vonglurt/bluray/blob/main/docs/Blu-ray%20Archiver%20Guide.md">Read the guide</a>
+  </div>
+  <ul class="facts">
+    <li><b>Free</b>, MIT License</li>
+    <li><b>macOS 14</b> or later</li>
+    <li><b>BD-R</b>, 25 GB and up</li>
+  </ul>
+  </div>
+  <div>
+
+  <!-- Radii are in millimeters: data runs from 24 mm to 58 mm, and the written ring grows with the area used. -->
+  <ul class="spindle" aria-label="Three disc folders from the guide's demo, each drawn as a disc written from the hub outward">
+    <li class="full">
+      <svg viewBox="-62 -62 124 124" role="img" aria-label="A disc written almost to its edge">
+        <circle class="blank" r="60"/><circle class="written" r="56.9"/><circle class="hub" r="24"/><circle class="hub" r="7.5"/>
+      </svg>
+      <span class="name"><span class="nb">SharedVM-2026-12-01</span></span>
+      <span class="fill">95.3%</span>
+      <span class="note">Full: burn it</span>
+    </li>
+    <li class="full">
+      <svg viewBox="-62 -62 124 124" role="img" aria-label="A disc written most of the way to its edge">
+        <circle class="blank" r="60"/><circle class="written" r="54.7"/><circle class="hub" r="24"/><circle class="hub" r="7.5"/>
+      </svg>
+      <span class="name"><span class="nb">SharedVM-2026-12-01</span><wbr><span class="nb">-Part2</span></span>
+      <span class="fill">86.5%</span>
+      <span class="note">Full enough: burn it</span>
+    </li>
+    <li class="part">
+      <svg viewBox="-62 -62 124 124" role="img" aria-label="A disc written only near its hub">
+        <circle class="blank" r="60"/><circle class="written" r="33.4"/><circle class="hub" r="24"/><circle class="hub" r="7.5"/>
+      </svg>
+      <span class="name"><span class="nb">SharedVM-2026-12-01</span><wbr><span class="nb">-Part3</span></span>
+      <span class="fill">19.4%</span>
+      <span class="note">Not full: stays for now</span>
+    </li>
+  </ul>
+  <p class="caption">The demo queue from the guide. Discs fill in alphabetical order, measured to their exact burned size; a part-full last disc waits for more files.</p>
+  </div>
+ </div>
+</header>
+
+<main>
+<section id="steps">
+  <div class="wrap two">
+    <div>
+      <h2>Three steps, top to bottom</h2>
+      <p class="intro">The whole job is one window. Pick the folder to split at the top right, then work down.</p>
+      <ol class="steps">
+        <li><div><h3>Preview</h3><p>One bar per disc. Click a disc to see every file on it. Nothing moves.</p></div></li>
+        <li><div><h3>Make Disc Folders</h3><p>Each disc's files move into their own dated folder in Downloads, with their paths kept. Move Back undoes it.</p></div></li>
+        <li><div><h3>Burn</h3><p>One disc at a time: write, verify, eject. A verified disc's folder moves to Burned by itself.</p></div></li>
+      </ol>
+      <p class="more">Two folders are built in: a downloads folder of videos with their transcripts, and <code>~/Pictures</code>. Photo libraries are never read or moved.</p>
+    </div>
+    <figure>
+      <div class="shot"><img src="site/main.webp" width="820" height="1204" alt="The Blu-ray Archiver window on 31 December 2026: the drive at the top, then 1 Preview with one disc at 96.7%, 2 Make Disc Folders, 3 Burn, and the list of verified discs."></div>
+      <figcaption>The window on 31 December 2026, with the discs of 30 December verified and filed.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section>
+  <div class="wrap two flip">
+    <figure>
+      <div class="shot"><img src="site/disc-list.webp" width="760" height="566" loading="lazy" alt="The list for disc 2: eight videos, each with its transcript, then a folder of pictures, with the size of each."></div>
+      <figcaption>Click a disc in Preview to open its list. Double-click a row to show the file in Finder.</figcaption>
+    </figure>
+    <div>
+      <h2>Know what is on every disc before it is written</h2>
+      <p class="intro">A disc is named for its folder and its date, and filled in alphabetical order, so finding a file years later means reading one label.</p>
+      <ul class="plain">
+        <li>A video and its transcript always share a disc. So do a photo, its raw file and its sidecars.</li>
+        <li>Folders inside the folder go along with their paths kept.</li>
+        <li>Drop more files on a disc folder to add them, as long as they fit.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="fails">
+  <div class="wrap two flip">
+    <figure>
+      <div class="shot"><img src="site/advice.webp" width="760" height="570" loading="lazy" alt="The What to try next sheet after a folder failed twice: what the drive said, and a checklist of steps to tick off."></div>
+      <figcaption>After the second failure in a row, the list grows and turns red.</figcaption>
+    </figure>
+    <div>
+      <h2>When a burn fails, it says what to try next</h2>
+      <p class="intro">macOS reports a failed burn as a success. The Archiver reads what the drive itself said and opens a checklist for that kind of failure.</p>
+      <ul class="plain">
+        <li>It tells a disc that is still blank from one that is spoiled, so a good blank is not thrown away.</li>
+        <li>It sets the next attempt for you: the speed, and whether to burn the folder or build an image first.</li>
+        <li>It counts failures in a row. The second one adds the charger, the cable and a different blank.</li>
+      </ul>
+      <p class="more"><a href="https://github.com/vonglurt/bluray/blob/main/docs/Burn%20Troubleshooting.md">The decision chart and the drive's error codes</a></p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>What it will not do</h2>
+    <div class="rules">
+      <div><h3>Delete anything</h3><p>Files only move, every move is logged, and Move Back puts them where they were.</p></div>
+      <div><h3>Cut off a file in use</h3><p>A file changed in the last 5 minutes, or open in another program, waits for a later disc.</p></div>
+      <div><h3>Overfill a disc</h3><p>Each disc is measured the way macOS will write it, against the blank that is in the drive.</p></div>
+      <div><h3>Trust an unverified disc</h3><p>Only a disc that was read back and matched has its folder filed in Burned.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="design">
+  <div class="wrap two">
+    <div>
+      <h2>How it was designed</h2>
+      <p class="intro">The app was built one decision at a time, and each decision is written down the same way: the problem, what was tried, what was decided, and how it is checked.</p>
+      <div class="parts" role="img" aria-label="The window runs bluray.py, and bluray.py calls the macOS tools.">
+        <div><b>The window</b>shows and asks</div><span>runs</span>
+        <div class="core"><b>bluray.py</b>decides and moves</div><span>calls</span>
+        <div><b>macOS tools</b>measure and burn</div>
+      </div>
+      <ul class="plain">
+        <li>The window only shows. One Python script, <code>bluray.py</code>, makes every decision, so the command line and the app can never disagree.</li>
+        <li>It began as five dialog-box apps. They hid what was going on, so they were replaced by one window that shows state in place.</li>
+        <li>Every picture on this page but the first is drawn by the app from a demo queue, with a fake drive. No test can start a burn.</li>
+      </ul>
+      <p class="more"><a href="https://github.com/vonglurt/bluray/blob/main/docs/Design%20and%20Process.md">Design and process, with the template for the next decision</a></p>
+    </div>
+    <figure>
+      <div class="shot"><picture><source srcset="site/burning-dark.webp" media="(prefers-color-scheme: dark)"><img src="site/burning.webp" width="820" height="918" loading="lazy" alt="The window during a burn: the top bar says Burning, the folder being burned shows its progress, and the other folder's Burn button is off."></picture></div>
+      <figcaption>During a burn the drive is left alone: the other buttons wait.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Install it</h2>
+    <p class="intro">Needs macOS 14 or later, Apple's Command Line Tools, and a Blu-ray burner for step 3. There is nothing to download but the source.</p>
+<pre>git clone https://github.com/vonglurt/bluray.git
+cd bluray
+make open     <span># builds the app, installs it, opens it</span></pre>
+    <p class="more">It was built for one Mac and one burner, a slim USB drive that is fussy about power. On another setup, start with Preview: it moves nothing.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Blu-ray Archiver, by Paul Richeson with Claude Code. <a href="https://github.com/vonglurt/bluray/blob/main/LICENSE">MIT License</a>.</p>
+    <p><a href="https://github.com/vonglurt/bluray">Source</a>, <a href="https://github.com/vonglurt/bluray/blob/main/docs/Blu-ray%20Archiver%20Guide.md">guide</a>, <a href="https://github.com/vonglurt/bluray/blob/main/docs/Burn%20Troubleshooting.md">burn troubleshooting</a>, <a href="https://github.com/vonglurt/bluray/blob/main/docs/Design%20and%20Process.md">design and process</a>.</p>
+  </div>
+</footer>
+</body>
+</html>
