@@ -86,7 +86,7 @@ The switch is on the command line only; the Archiver window does not have it yet
 
 - **macOS reports limits, not measurements.** The Mac's USB-C port offers up to 3,000 mA; each port of the unit's internal hub is rated 500 mA. There is no reading of the voltage or of the current the drive draws. An inline USB power meter is the only way to measure it.
 - **The unit is USB 2.0 inside,** whatever its listing says: a USB 2.0 hub (0x214b:0x7250, two levels), an Initio USB-to-SATA bridge (0x13fd:0x0840) and a MATSHITA BD-MLT UJ240ES. It links at 480 Mb/s on every port.
-- **Where the 5V cable goes matters.** Before 31 December, attaching it made the unit drop off the bus (what it was plugged into then was not recorded). Plugged into an iPhone wall charger on 31 December, the unit stayed connected through a 93-minute burn and its verify. The listing's own advice is a separate USB port or a charger, and not a hub.
+- **Where the 5V cable goes matters.** Before 31 December, attaching it made the unit drop off the bus (what it was plugged into then was not recorded). Plugged into an iPhone wall charger on 31 December, the unit stayed connected through a 93-minute burn and its 70-minute verify. The listing's own advice is a separate USB port or a charger, and not a hub.
 - **Use one end of the data cable.** It has a USB-C and a Type-A plug; only the USB-C end goes into the Mac.
 
 ## The record of 31 December 2026
@@ -100,7 +100,7 @@ The folder was `SharedVM-2026-12-30-Part5`: 1,272 files, 23.25 GiB. Parts 1 to 4
 | 3 | 7:56 | Image | 2x, 1x | First, after a restart at 7:54 | Not attached | Not recorded | `3/73/03` at block 512 |
 | 4 | 8:14 | Image, verbose | 2x, 1x | Second | iPhone charger | Not recorded | `3/73/03` at block 512, 8 seconds into writing |
 | 5 | 8:23 | Image, verbose | 2x, 1x | Second | iPhone charger | New blank | `3/73/03` at block 512, 8 seconds into writing |
-| 6 | 8:28 | Folder (`drutil`) | 1x, 1x | Second | iPhone charger | Believed the same disc as 5 | Written 8:28 to 10:01; verify still running when this was written |
+| 6 | 8:28 | Folder (`drutil`) | 1x, 1x | Second | iPhone charger | Believed the same disc as 5 | Written 8:28 to 10:01; verified 10:01 to 11:11; folder moved to `Burned` |
 
 ### What was checked and ruled out
 
@@ -128,6 +128,7 @@ Between attempt 5 and attempt 6, three minutes apart, the port, the power, the b
 
 ### What this does and does not show
 
+- **Attempt 6 burned and verified:** 93 minutes of writing and 70 of verifying, both at 1x, after which the folder moved to `~/Downloads/Burned` and its entry in `logs/failed-burns.json` was cleared.
 - **It shows the drive, the discs and the folder were sound,** and that a calibration failure leaves the disc usable.
 - **It does not prove the image method is at fault.** The same method burned Parts 1, 3 and 4 the day before, and on 24 December an image burn succeeded after the direct method had failed twice in a row.
 - **The same code has cleared by itself before.** On 23 December a direct folder burn at 2x failed with `3/73/03` at block 512 at 20:15, and the identical burn started at 20:17 succeeded.
